@@ -1,7 +1,7 @@
 name: Zylo APK
 on:
   workflow_dispatch:
-
+ 
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,67 +9,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: 'recursive'
-
+ 
       - name: set up JDK 21
         uses: actions/setup-java@v4
         with:
           java-version: 21
           distribution: "microsoft"
           cache: 'gradle'
-
-      - name: Zylo aanpassingen
+ 
+      - name: Zylo aanpassingen (naam en app-ID)
         run: |
-          T=composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/theme
-          sed -i 's#val seed = Color(0xFF8ECAE6)#val seed = Color(0xFFA78BFA)#' $T/Color.kt
-          sed -i 's#val favoriteColor = Color(0xFFFF4081)#val favoriteColor = Color(0xFFFF5C8A)#' $T/Color.kt
-          sed -i 's#val lyricActiveColor = Color(0xFFFFFF00)#val lyricActiveColor = Color(0xFFFFD166)#' $T/Color.kt
-          sed -i 's#val ArtworkShape = RoundedCornerShape(4.dp)#val ArtworkShape = RoundedCornerShape(16.dp)#' $T/Theme.kt
           sed -i 's#applicationId = "com.maxrave.simpmusic"#applicationId = "com.unvoiddd.zylo"#' androidApp/build.gradle.kts
-          sed -i 's#>SimpMusic<#>Zylo<#' androidApp/src/main/res/values/app_name.xml composeApp/src/commonMain/composeResources/values/app_name.xml
           sed -i '/applicationIdSuffix = ".dev"/d' androidApp/build.gradle.kts
+          sed -i 's#>SimpMusic<#>Zylo<#' androidApp/src/main/res/values/app_name.xml composeApp/src/commonMain/composeResources/values/app_name.xml
           git diff --stat
-
-      - name: Zylo logo
-        run: |
-          R=androidApp/src/main/res
-          cat > $R/drawable/zylo_bg.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <gradient android:angle="315" android:startColor="#5B21B6" android:endColor="#C084FC" android:type="linear"/>
-          </shape>
-          EOF
-          cat > $R/drawable/zylo_fg.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp" android:height="108dp"
-              android:viewportWidth="108" android:viewportHeight="108">
-              <path android:pathData="M36,40 H72 L36,68 H72"
-                  android:strokeColor="#FFFFFF" android:strokeWidth="8"
-                  android:strokeLineCap="round" android:strokeLineJoin="round"/>
-              <path android:pathData="M30,54 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
-                  android:fillColor="#FFD166"/>
-              <path android:pathData="M78,54 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
-                  android:fillColor="#FFD166"/>
-          </vector>
-          EOF
-          for f in ic_launcher ic_launcher_round; do
-          cat > $R/mipmap-anydpi-v26/$f.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/zylo_bg"/>
-              <foreground android:drawable="@drawable/zylo_fg"/>
-              <monochrome android:drawable="@drawable/zylo_fg"/>
-          </adaptive-icon>
-          EOF
-          done
-
-      - name: Zylo Cloud (Firebase login en sync)
+ 
+      - name: Zylo Cloud en Zylo Connect
         run: |
           D=composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/zylo
           mkdir -p $D
           cat > $D/ZyloCloud.kt <<'EOF'
           package com.maxrave.simpmusic.zylo
-
+ 
           import DatabaseDao
           import com.maxrave.domain.data.entities.LocalPlaylistEntity
           import com.maxrave.domain.data.entities.SongEntity
@@ -89,11 +50,13 @@ jobs:
           import kotlinx.serialization.Serializable
           import kotlinx.serialization.encodeToString
           import kotlinx.serialization.json.Json
+          import kotlinx.serialization.json.JsonElement
           import kotlinx.serialization.json.JsonObject
+          import kotlinx.serialization.json.JsonPrimitive
           import kotlinx.serialization.json.jsonObject
           import kotlinx.serialization.json.jsonPrimitive
           import java.io.File
-
+ 
           @Serializable
           data class ZyloSession(
               val email: String,
@@ -102,7 +65,7 @@ jobs:
               val refreshToken: String,
               val expiresAt: Long,
           )
-
+ 
           @Serializable
           data class CloudSong(
               val videoId: String,
@@ -118,20 +81,20 @@ jobs:
               val videoType: String = "",
               val likeStatus: String = "INDIFFERENT",
           )
-
+ 
           @Serializable
           data class CloudPlaylist(
               val title: String,
               val tracks: List<String> = emptyList(),
           )
-
+ 
           @Serializable
           data class CloudLibrary(
               val songs: List<CloudSong> = emptyList(),
               val liked: List<String> = emptyList(),
               val playlists: List<CloudPlaylist> = emptyList(),
           )
-
+ 
           /**
            * Zylo Cloud: Firebase account + library sync, via the Firebase REST APIs (no Firebase SDK).
            * Sync is additive: liked songs and playlists from every device are merged, nothing is deleted.
@@ -140,14 +103,14 @@ jobs:
               private const val API_KEY = "AIzaSyAD2iI2Q3oUixj-tXkhrjq-2ugfzu6LuAU"
               private const val PROJECT = "zylo-5f640"
               private const val CHUNK = 250_000
-
+ 
               private val json = Json { ignoreUnknownKeys = true }
               private val client by lazy { HttpClient(CIO) }
               private val _session = MutableStateFlow<ZyloSession?>(null)
               val session: StateFlow<ZyloSession?> = _session
               private var loaded = false
-
-              private fun sessionFile(): File {
+ 
+              internal fun dataDir(): File {
                   val home = System.getProperty("user.home")
                   val base =
                       if (!home.isNullOrBlank() && home != "/" && File(home).canWrite()) {
@@ -156,9 +119,11 @@ jobs:
                           File(System.getProperty("java.io.tmpdir") ?: ".", "zylo")
                       }
                   base.mkdirs()
-                  return File(base, "session.json")
+                  return base
               }
-
+ 
+              private fun sessionFile(): File = File(dataDir(), "session.json")
+ 
               fun load() {
                   if (loaded) return
                   loaded = true
@@ -167,7 +132,7 @@ jobs:
                       if (f.exists()) _session.value = json.decodeFromString<ZyloSession>(f.readText())
                   }
               }
-
+ 
               private fun setSession(s: ZyloSession?) {
                   _session.value = s
                   runCatching {
@@ -175,9 +140,9 @@ jobs:
                       if (s == null) f.delete() else f.writeText(json.encodeToString(s))
                   }
               }
-
+ 
               fun signOut() = setSession(null)
-
+ 
               private fun errorText(body: String): String {
                   val msg =
                       runCatching {
@@ -198,7 +163,7 @@ jobs:
                       else -> msg
                   }
               }
-
+ 
               private suspend fun auth(
                   endpoint: String,
                   email: String,
@@ -235,17 +200,17 @@ jobs:
                       )
                       "Ingelogd als ${email.trim()}"
                   }
-
+ 
               suspend fun signIn(
                   email: String,
                   password: String,
               ) = auth("signInWithPassword", email, password)
-
+ 
               suspend fun signUp(
                   email: String,
                   password: String,
               ) = auth("signUp", email, password)
-
+ 
               private suspend fun validToken(): String {
                   val s = _session.value ?: error("Niet ingelogd")
                   if (s.expiresAt - 60_000 > System.currentTimeMillis()) return s.idToken
@@ -269,14 +234,14 @@ jobs:
                   setSession(n)
                   return n.idToken
               }
-
+ 
               // ---------- Firestore REST ----------
-
+ 
               private fun docUrl(
                   uid: String,
                   name: String,
               ) = "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents/users/$uid/library/$name"
-
+ 
               private suspend fun writeDoc(
                   uid: String,
                   token: String,
@@ -292,7 +257,7 @@ jobs:
                       }
                   if (r.status.value !in 200..299) error("Opslaan mislukt: " + errorText(r.bodyAsText()))
               }
-
+ 
               private suspend fun readDoc(
                   uid: String,
                   token: String,
@@ -307,7 +272,7 @@ jobs:
                   if (r.status.value !in 200..299) error("Ophalen mislukt: " + errorText(text))
                   return json.parseToJsonElement(text).jsonObject["fields"]?.jsonObject
               }
-
+ 
               private suspend fun download(
                   uid: String,
                   token: String,
@@ -333,7 +298,7 @@ jobs:
                   }
                   return json.decodeFromString<CloudLibrary>(sb.toString())
               }
-
+ 
               private suspend fun upload(
                   uid: String,
                   token: String,
@@ -351,9 +316,73 @@ jobs:
                   }
                   writeDoc(uid, token, "meta", "count", """{"integerValue":"${chunks.size}"}""")
               }
-
+ 
+              // ---------- Generic Firestore helpers (used by Zylo Connect) ----------
+ 
+              private const val FS = "https://firestore.googleapis.com/v1/projects/$PROJECT/databases/(default)/documents"
+ 
+              fun uid(): String = _session.value?.uid ?: error("Niet ingelogd")
+ 
+              private fun typed(v: Any): JsonElement =
+                  when (v) {
+                      is Boolean -> JsonObject(mapOf("booleanValue" to JsonPrimitive(v)))
+                      is Int -> JsonObject(mapOf("integerValue" to JsonPrimitive(v.toString())))
+                      is Long -> JsonObject(mapOf("integerValue" to JsonPrimitive(v.toString())))
+                      else -> JsonObject(mapOf("stringValue" to JsonPrimitive(v.toString())))
+                  }
+ 
+              private fun flatten(fields: JsonObject?): Map<String, String> =
+                  fields
+                      ?.mapValues { (_, v) ->
+                          v.jsonObject.values
+                              .firstOrNull()
+                              ?.jsonPrimitive
+                              ?.content ?: ""
+                      }.orEmpty()
+ 
+              /** Sets only the given fields of a document (other fields stay untouched). */
+              suspend fun fsSet(
+                  path: String,
+                  values: Map<String, Any>,
+              ) {
+                  val token = validToken()
+                  val mask = values.keys.joinToString("&") { "updateMask.fieldPaths=$it" }
+                  val body = JsonObject(mapOf("fields" to JsonObject(values.mapValues { typed(it.value) })))
+                  val r =
+                      client.patch("$FS/$path?$mask") {
+                          header(HttpHeaders.Authorization, "Bearer $token")
+                          contentType(ContentType.Application.Json)
+                          setBody(json.encodeToString(JsonObject.serializer(), body))
+                      }
+                  if (r.status.value !in 200..299) error("Opslaan mislukt: " + errorText(r.bodyAsText()))
+              }
+ 
+              suspend fun fsGet(path: String): Map<String, String>? {
+                  val token = validToken()
+                  val r = client.get("$FS/$path") { header(HttpHeaders.Authorization, "Bearer $token") }
+                  val text = r.bodyAsText()
+                  if (r.status.value == 404) return null
+                  if (r.status.value !in 200..299) error("Ophalen mislukt: " + errorText(text))
+                  return flatten(json.parseToJsonElement(text).jsonObject["fields"]?.jsonObject)
+              }
+ 
+              /** Returns (documentId, fields) for every document in a collection. */
+              suspend fun fsList(path: String): List<Pair<String, Map<String, String>>> {
+                  val token = validToken()
+                  val r = client.get("$FS/$path?pageSize=50") { header(HttpHeaders.Authorization, "Bearer $token") }
+                  val text = r.bodyAsText()
+                  if (r.status.value == 404) return emptyList()
+                  if (r.status.value !in 200..299) error("Ophalen mislukt: " + errorText(text))
+                  val docs = json.parseToJsonElement(text).jsonObject["documents"] ?: return emptyList()
+                  return (docs as kotlinx.serialization.json.JsonArray).map { d ->
+                      val o = d.jsonObject
+                      val id = o["name"]!!.jsonPrimitive.content.substringAfterLast('/')
+                      id to flatten(o["fields"]?.jsonObject)
+                  }
+              }
+ 
               // ---------- Local library <-> cloud ----------
-
+ 
               private fun SongEntity.toCloud() =
                   CloudSong(
                       videoId = videoId,
@@ -369,7 +398,7 @@ jobs:
                       videoType = videoType,
                       likeStatus = likeStatus,
                   )
-
+ 
               private fun CloudSong.toEntity() =
                   SongEntity(
                       videoId = videoId,
@@ -388,7 +417,7 @@ jobs:
                       category = null,
                       resultType = null,
                   )
-
+ 
               private suspend fun snapshot(dao: DatabaseDao): CloudLibrary {
                   val liked = dao.getLikedSongs(20000, 0)
                   val songMap = LinkedHashMap<String, SongEntity>()
@@ -407,7 +436,7 @@ jobs:
                       playlists = playlists,
                   )
               }
-
+ 
               private suspend fun merge(
                   dao: DatabaseDao,
                   r: CloudLibrary,
@@ -436,7 +465,7 @@ jobs:
                   }
                   return added
               }
-
+ 
               /** Download + merge what the cloud has, then upload the merged library. */
               suspend fun sync(dao: DatabaseDao): Result<String> =
                   runCatching {
@@ -453,11 +482,13 @@ jobs:
           EOF
           cat > $D/ZyloCloudUi.kt <<'EOF'
           package com.maxrave.simpmusic.zylo
-
+ 
           import DatabaseDao
           import androidx.compose.foundation.layout.Arrangement
           import androidx.compose.foundation.layout.Column
           import androidx.compose.foundation.layout.Row
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
           import androidx.compose.foundation.text.KeyboardOptions
           import androidx.compose.material3.AlertDialog
           import androidx.compose.material3.Button
@@ -474,13 +505,16 @@ jobs:
           import androidx.compose.runtime.remember
           import androidx.compose.runtime.rememberCoroutineScope
           import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Modifier
           import androidx.compose.ui.text.input.KeyboardType
           import androidx.compose.ui.text.input.PasswordVisualTransformation
           import androidx.compose.ui.unit.dp
+          import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
           import com.maxrave.simpmusic.ui.component.SettingItem
+          import kotlinx.coroutines.delay
           import kotlinx.coroutines.launch
           import org.koin.compose.koinInject
-
+ 
           @Composable
           fun ZyloCloudSettingItem() {
               val dao = koinInject<DatabaseDao>()
@@ -496,7 +530,7 @@ jobs:
                   ZyloCloudDialog(dao = dao, session = session, onDismiss = { show = false })
               }
           }
-
+ 
           @Composable
           private fun ZyloCloudDialog(
               dao: DatabaseDao,
@@ -508,7 +542,8 @@ jobs:
               var password by remember { mutableStateOf("") }
               var status by remember { mutableStateOf("") }
               var busy by remember { mutableStateOf(false) }
-
+              var showDevices by remember { mutableStateOf(false) }
+ 
               fun run(block: suspend () -> Result<String>) {
                   if (busy) return
                   busy = true
@@ -519,7 +554,7 @@ jobs:
                       busy = false
                   }
               }
-
+ 
               AlertDialog(
                   onDismissRequest = onDismiss,
                   title = { Text("Zylo Cloud") },
@@ -555,6 +590,9 @@ jobs:
                               Button(onClick = { run { ZyloCloud.sync(dao) } }, enabled = !busy) {
                                   Text("Synchroniseren")
                               }
+                              Button(onClick = { showDevices = true }) {
+                                  Text("Apparaten (Zylo Connect)")
+                              }
                               OutlinedButton(
                                   onClick = {
                                       ZyloCloud.signOut()
@@ -572,25 +610,322 @@ jobs:
                   confirmButton = {},
                   dismissButton = { TextButton(onClick = onDismiss) { Text("Sluiten") } },
               )
+              if (showDevices) ZyloDevicesDialog(onDismiss = { showDevices = false })
+          }
+ 
+          /** Starts Zylo Connect (publish what plays + listen for remote commands) while logged in. */
+          @Composable
+          fun ZyloConnectHost() {
+              val handler = koinInject<MediaPlayerHandler>()
+              val session by ZyloCloud.session.collectAsState()
+              LaunchedEffect(Unit) { ZyloCloud.load() }
+              LaunchedEffect(session?.uid) {
+                  if (session != null) ZyloConnect.run(handler)
+              }
+          }
+ 
+          private fun fmt(ms: Long): String {
+              val s = (ms / 1000).coerceAtLeast(0)
+              return "%d:%02d".format(s / 60, s % 60)
+          }
+ 
+          @Composable
+          private fun ZyloDevicesDialog(onDismiss: () -> Unit) {
+              val scope = rememberCoroutineScope()
+              val devices by ZyloConnect.devices.collectAsState()
+              var error by remember { mutableStateOf<String?>(null) }
+ 
+              LaunchedEffect(Unit) {
+                  while (true) {
+                      error = ZyloConnect.refreshDevices()
+                      delay(3000)
+                  }
+              }
+ 
+              AlertDialog(
+                  onDismissRequest = onDismiss,
+                  title = { Text("Zylo Connect") },
+                  text = {
+                      Column(
+                          modifier = Modifier.verticalScroll(rememberScrollState()),
+                          verticalArrangement = Arrangement.spacedBy(12.dp),
+                      ) {
+                          error?.let { Text(it) }
+                          if (devices.isEmpty() && error == null) {
+                              Text("Nog geen apparaten gevonden. Log op een ander apparaat in met hetzelfde account en open Zylo.")
+                          }
+                          val now = System.currentTimeMillis()
+                          devices.forEach { d ->
+                              val fresh = now - d.seen < (if (d.playing) 60_000L else 300_000L)
+                              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                  Text(d.name + (if (d.isThis) " (dit apparaat)" else ""))
+                                  Text(
+                                      when {
+                                          d.title.isBlank() -> if (fresh) "Niets aan het afspelen" else "Offline of inactief"
+                                          else -> (if (d.playing && fresh) "Speelt: " else "Gepauzeerd: ") + d.title +
+                                              (if (d.artist.isNotBlank()) " - ${d.artist}" else "")
+                                      },
+                                  )
+                                  if (d.route.isNotBlank()) Text("Uitgang: ${d.route}")
+                                  if (d.title.isNotBlank() && d.durMs > 0) {
+                                      val pos = if (d.playing && fresh) d.posMs + (now - d.seen) else d.posMs
+                                      Text("${fmt(minOf(pos, d.durMs))} / ${fmt(d.durMs)}")
+                                  }
+                                  if (!d.isThis) {
+                                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                          OutlinedButton(onClick = { scope.launch { error = ZyloConnect.sendCommand(d.id, "prev") } }) {
+                                              Text("Vorige")
+                                          }
+                                          Button(onClick = { scope.launch { error = ZyloConnect.sendCommand(d.id, "playpause") } }) {
+                                              Text(if (d.playing) "Pauze" else "Play")
+                                          }
+                                          OutlinedButton(onClick = { scope.launch { error = ZyloConnect.sendCommand(d.id, "next") } }) {
+                                              Text("Volgende")
+                                          }
+                                      }
+                                  }
+                              }
+                          }
+                          Text("Bediening kan een paar seconden duren.")
+                      }
+                  },
+                  confirmButton = {},
+                  dismissButton = { TextButton(onClick = onDismiss) { Text("Sluiten") } },
+              )
+          }
+          EOF
+          cat > $D/ZyloConnect.kt <<'EOF'
+          package com.maxrave.simpmusic.zylo
+ 
+          import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
+          import com.maxrave.domain.mediaservice.handler.PlayerEvent
+          import kotlinx.coroutines.delay
+          import kotlinx.coroutines.flow.MutableStateFlow
+          import kotlinx.coroutines.flow.StateFlow
+          import java.io.File
+          import java.util.UUID
+ 
+          data class RemoteDevice(
+              val id: String,
+              val name: String,
+              val platform: String,
+              val route: String,
+              val title: String,
+              val artist: String,
+              val playing: Boolean,
+              val posMs: Long,
+              val durMs: Long,
+              val seen: Long,
+              val isThis: Boolean,
+          )
+ 
+          /**
+           * Zylo Connect: every logged-in device publishes what it plays (and through which audio output)
+           * to Firestore, and polls its own document for remote commands (play/pause/next/previous).
+           */
+          object ZyloConnect {
+              val deviceId: String by lazy {
+                  val f = File(ZyloCloud.dataDir(), "device_id")
+                  runCatching { if (f.exists()) f.readText().trim().takeIf { it.length >= 8 } else null }.getOrNull()
+                      ?: UUID.randomUUID().toString().take(12).also { runCatching { f.writeText(it) } }
+              }
+ 
+              private val _devices = MutableStateFlow<List<RemoteDevice>>(emptyList())
+              val devices: StateFlow<List<RemoteDevice>> = _devices
+ 
+              // ---------- Device info ----------
+ 
+              private fun androidField(name: String): String? =
+                  runCatching { Class.forName("android.os.Build").getField(name).get(null)?.toString() }.getOrNull()
+ 
+              fun platformName(): String = if (androidField("MODEL") != null) "Android" else (System.getProperty("os.name") ?: "Computer")
+ 
+              fun deviceName(): String {
+                  val model = androidField("MODEL")
+                  if (model != null) {
+                      val maker = androidField("MANUFACTURER") ?: ""
+                      return if (maker.isNotBlank() && !model.startsWith(maker, ignoreCase = true)) "$maker $model" else model
+                  }
+                  return System.getenv("COMPUTERNAME")
+                      ?: System.getenv("HOSTNAME")
+                      ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()
+                      ?: "Computer"
+              }
+ 
+              /** Best guess of the active audio output (Android only; uses reflection so common code stays portable). */
+              fun audioRoute(): String =
+                  runCatching {
+                      if (androidField("MODEL") == null) return@runCatching "Computer-luidsprekers"
+                      val ctx =
+                          Class
+                              .forName("android.app.ActivityThread")
+                              .getMethod("currentApplication")
+                              .invoke(null) ?: return@runCatching ""
+                      val am =
+                          ctx.javaClass
+                              .getMethod("getSystemService", String::class.java)
+                              .invoke(ctx, "audio") ?: return@runCatching ""
+                      val devs =
+                          am.javaClass
+                              .getMethod("getDevices", Int::class.javaPrimitiveType)
+                              .invoke(am, 2) as Array<*>
+                      var bestPrio = 0
+                      var best = ""
+                      for (d in devs) {
+                          if (d == null) continue
+                          val type = d.javaClass.getMethod("getType").invoke(d) as Int
+                          val product = d.javaClass.getMethod("getProductName").invoke(d)?.toString().orEmpty()
+                          val (prio, label) =
+                              when (type) {
+                                  7, 8, 26, 27, 30 -> 5 to "Bluetooth" + if (product.isNotBlank()) ": $product" else ""
+                                  3, 4 -> 4 to "Koptelefoon (kabel)"
+                                  22, 11, 12 -> 3 to "USB-audio" + if (product.isNotBlank()) ": $product" else ""
+                                  9, 10 -> 2 to "HDMI"
+                                  2 -> 1 to "Luidspreker van het apparaat"
+                                  else -> 0 to ""
+                              }
+                          if (prio > bestPrio) {
+                              bestPrio = prio
+                              best = label
+                          }
+                      }
+                      best
+                  }.getOrDefault("")
+ 
+              // ---------- Publishing + remote commands ----------
+ 
+              private suspend fun publish(handler: MediaPlayerHandler) {
+                  val item = handler.nowPlayingState.value.mediaItem
+                  val md = item.metadata
+                  val has = item.mediaId.isNotEmpty()
+                  ZyloCloud.fsSet(
+                      "users/${ZyloCloud.uid()}/devices/$deviceId",
+                      mapOf(
+                          "name" to deviceName(),
+                          "platform" to platformName(),
+                          "route" to audioRoute(),
+                          "title" to (if (has) md.title.orEmpty() else ""),
+                          "artist" to (if (has) md.artist.orEmpty() else ""),
+                          "playing" to handler.controlState.value.isPlaying,
+                          "pos" to handler.getProgress().coerceAtLeast(0L),
+                          "dur" to handler.getPlayerDuration().coerceAtLeast(0L),
+                          "seen" to System.currentTimeMillis(),
+                      ),
+                  )
+              }
+ 
+              private suspend fun execute(
+                  handler: MediaPlayerHandler,
+                  cmd: String,
+              ) {
+                  val playing = handler.controlState.value.isPlaying
+                  when (cmd) {
+                      "playpause" -> handler.onPlayerEvent(PlayerEvent.PlayPause)
+                      "play" -> if (!playing) handler.onPlayerEvent(PlayerEvent.PlayPause)
+                      "pause" -> if (playing) handler.onPlayerEvent(PlayerEvent.PlayPause)
+                      "next" -> handler.onPlayerEvent(PlayerEvent.Next)
+                      "prev" -> handler.onPlayerEvent(PlayerEvent.Previous)
+                  }
+              }
+ 
+              /** Runs until cancelled (when the user logs out or the app closes). */
+              suspend fun run(handler: MediaPlayerHandler) {
+                  var lastCmd = -1L
+                  var lastSig = ""
+                  var lastWrite = 0L
+                  while (true) {
+                      runCatching {
+                          val now = System.currentTimeMillis()
+                          val item = handler.nowPlayingState.value.mediaItem
+                          val playing = handler.controlState.value.isPlaying
+                          val sig = "${item.mediaId}|$playing|${audioRoute()}"
+                          val interval = if (playing) 15_000L else 120_000L
+                          if (sig != lastSig || now - lastWrite > interval) {
+                              publish(handler)
+                              lastSig = sig
+                              lastWrite = now
+                          }
+                          val mine = ZyloCloud.fsGet("users/${ZyloCloud.uid()}/devices/$deviceId")
+                          val id = mine?.get("cmdId")?.toLongOrNull() ?: 0L
+                          if (lastCmd == -1L) {
+                              lastCmd = id // ignore commands from before this start
+                          } else if (id > lastCmd) {
+                              lastCmd = id
+                              execute(handler, mine?.get("cmd").orEmpty())
+                              lastWrite = 0L // publish the new state soon
+                          }
+                      }
+                      delay(4000)
+                  }
+              }
+ 
+              // ---------- Device list + controlling other devices ----------
+ 
+              /** Returns an error text, or null on success. */
+              suspend fun refreshDevices(): String? =
+                  runCatching {
+                      val uid = ZyloCloud.uid()
+                      val now = System.currentTimeMillis()
+                      _devices.value =
+                          ZyloCloud
+                              .fsList("users/$uid/devices")
+                              .map { (id, f) ->
+                                  RemoteDevice(
+                                      id = id,
+                                      name = f["name"].orEmpty().ifBlank { "Onbekend apparaat" },
+                                      platform = f["platform"].orEmpty(),
+                                      route = f["route"].orEmpty(),
+                                      title = f["title"].orEmpty(),
+                                      artist = f["artist"].orEmpty(),
+                                      playing = f["playing"] == "true",
+                                      posMs = f["pos"]?.toLongOrNull() ?: 0L,
+                                      durMs = f["dur"]?.toLongOrNull() ?: 0L,
+                                      seen = f["seen"]?.toLongOrNull() ?: 0L,
+                                      isThis = id == deviceId,
+                                  )
+                              }.filter { it.isThis || now - it.seen < 24 * 3_600_000L }
+                              .sortedByDescending { it.seen }
+                      null
+                  }.getOrElse { it.message ?: "Er ging iets mis" }
+ 
+              suspend fun sendCommand(
+                  targetId: String,
+                  cmd: String,
+              ): String? =
+                  runCatching {
+                      ZyloCloud.fsSet(
+                          "users/${ZyloCloud.uid()}/devices/$targetId",
+                          mapOf("cmd" to cmd, "cmdId" to System.currentTimeMillis()),
+                      )
+                      null
+                  }.getOrElse { it.message ?: "Er ging iets mis" }
           }
           EOF
           python3 - <<'PY'
-          p = 'composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/ui/screen/home/SettingScreen.kt'
+          base = 'composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/'
+          p = base + 'ui/screen/home/SettingScreen.kt'
           s = open(p, encoding='utf-8').read()
-          anchor = "                        SettingItem(\n                            title = stringResource(Res.string.enable_liquid_glass_effect),"
-          assert anchor in s, 'anchor niet gevonden'
-          s = s.replace(anchor, "                        com.maxrave.simpmusic.zylo.ZyloCloudSettingItem()\n" + anchor, 1)
+          a = "                        SettingItem(\n                            title = stringResource(Res.string.enable_liquid_glass_effect),"
+          assert a in s, 'SettingScreen anchor niet gevonden'
+          s = s.replace(a, "                        com.maxrave.simpmusic.zylo.ZyloCloudSettingItem()\n" + a, 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          p = base + 'App.kt'
+          s = open(p, encoding='utf-8').read()
+          a = "    val navController = rememberNavController()\n    val isDesktopShell = getPlatform() == Platform.Desktop\n"
+          assert a in s, 'App anchor niet gevonden'
+          s = s.replace(a, a + "    com.maxrave.simpmusic.zylo.ZyloConnectHost()\n", 1)
           open(p, 'w', encoding='utf-8').write(s)
           PY
-
+ 
       - name: Generate aboutLibraries.json
         run: ./gradlew exportLibraryDefinitions
-
+ 
       - name: Build debug APK
         run: ./gradlew androidApp:assembleDebug
-
+ 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: zylo
           path: androidApp/build/outputs/apk/debug/*.apk
+ 

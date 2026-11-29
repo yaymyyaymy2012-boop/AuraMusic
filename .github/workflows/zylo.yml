@@ -22,7 +22,88 @@ jobs:
           sed -i 's#applicationId = "com.maxrave.simpmusic"#applicationId = "com.unvoiddd.zylo"#' androidApp/build.gradle.kts
           sed -i '/applicationIdSuffix = ".dev"/d' androidApp/build.gradle.kts
           sed -i 's#>SimpMusic<#>Zylo<#' androidApp/src/main/res/values/app_name.xml composeApp/src/commonMain/composeResources/values/app_name.xml
+          sed -i 's#>[^<]*</string>#>Zylo</string>#' androidApp/src/debug/res/values/app_name.xml
           git diff --stat
+ 
+      - name: Zylo logo
+        run: |
+          pip install pillow
+          cat > /tmp/make_logo.py <<'EOF'
+          import os
+          from PIL import Image, ImageDraw
+ 
+          S = 2048
+          c1, c2 = (0x5B, 0x21, 0xB6), (0xC0, 0x84, 0xFC)
+          g = Image.new("RGB", (64, 64))
+          gp = g.load()
+          for y in range(64):
+              for x in range(64):
+                  t = (x + y) / 126
+                  gp[x, y] = tuple(int(c1[i] + (c2[i] - c1[i]) * t) for i in range(3))
+          grad = g.resize((S, S), Image.BILINEAR)
+          mask = Image.new("L", (S, S), 0)
+          ImageDraw.Draw(mask).ellipse((0, 0, S - 1, S - 1), fill=255)
+          img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+          img.paste(grad, (0, 0), mask)
+          d = ImageDraw.Draw(img)
+          u = S / 108
+ 
+ 
+          def sc(x, y, k=1.25):
+              return (S / 2 + (x * u - S / 2) * k, S / 2 + (y * u - S / 2) * k)
+ 
+ 
+          pts = [sc(36, 40), sc(72, 40), sc(36, 68), sc(72, 68)]
+          w = int(8 * u * 1.25)
+          d.line(pts, fill="white", width=w, joint="curve")
+          for p in pts:
+              d.ellipse((p[0] - w / 2, p[1] - w / 2, p[0] + w / 2, p[1] + w / 2), fill="white")
+          for cx in (30, 78):
+              c = sc(cx, 54)
+              r = 3 * u * 1.25
+              d.ellipse((c[0] - r, c[1] - r, c[0] + r, c[1] + r), fill=(0xFF, 0xD1, 0x66, 255))
+ 
+          os.makedirs("composeApp/icon", exist_ok=True)
+          res = "composeApp/src/commonMain/composeResources/drawable"
+          img.resize((1024, 1024), Image.LANCZOS).save("composeApp/icon/circle_app_icon.png")
+          img.save("composeApp/icon/circle_app_icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+          small = img.resize((512, 512), Image.LANCZOS)
+          small.save(res + "/circle_app_icon.png")
+          small.save(res + "/app_icon.png")
+          print("logo klaar")
+          EOF
+          python3 /tmp/make_logo.py
+          R=androidApp/src/main/res
+          cat > $R/drawable/zylo_bg.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient android:angle="315" android:startColor="#5B21B6" android:endColor="#C084FC" android:type="linear"/>
+          </shape>
+          EOF
+          cat > $R/drawable/zylo_fg.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:pathData="M36,40 H72 L36,68 H72"
+                  android:strokeColor="#FFFFFF" android:strokeWidth="8"
+                  android:strokeLineCap="round" android:strokeLineJoin="round"/>
+              <path android:pathData="M30,54 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
+                  android:fillColor="#FFD166"/>
+              <path android:pathData="M78,54 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0"
+                  android:fillColor="#FFD166"/>
+          </vector>
+          EOF
+          for f in ic_launcher ic_launcher_round; do
+          cat > $R/mipmap-anydpi-v26/$f.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/zylo_bg"/>
+              <foreground android:drawable="@drawable/zylo_fg"/>
+              <monochrome android:drawable="@drawable/zylo_fg"/>
+          </adaptive-icon>
+          EOF
+          done
  
       - name: Zylo Cloud en Zylo Connect
         run: |
@@ -905,9 +986,9 @@ jobs:
           base = 'composeApp/src/commonMain/kotlin/com/maxrave/simpmusic/'
           p = base + 'ui/screen/home/SettingScreen.kt'
           s = open(p, encoding='utf-8').read()
-          a = "                        SettingItem(\n                            title = stringResource(Res.string.enable_liquid_glass_effect),"
-          assert a in s, 'SettingScreen anchor niet gevonden'
-          s = s.replace(a, "                        com.maxrave.simpmusic.zylo.ZyloCloudSettingItem()\n" + a, 1)
+          a = "                        val syncPeer = librarySyncState.peers.firstOrNull()\n"
+          assert s.count(a) == 1, 'SettingScreen anchor niet gevonden'
+          s = s.replace(a, a + "                        com.maxrave.simpmusic.zylo.ZyloCloudSettingItem()\n", 1)
           open(p, 'w', encoding='utf-8').write(s)
           p = base + 'App.kt'
           s = open(p, encoding='utf-8').read()

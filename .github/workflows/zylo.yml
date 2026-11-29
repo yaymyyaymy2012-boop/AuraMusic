@@ -998,6 +998,17 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s)
           PY
  
+      - name: YouTube-login fix (Google-accountpagina)
+        run: |
+          python3 - <<'PY'
+          p = 'composeApp/src/androidMain/kotlin/com/maxrave/simpmusic/expect/ui/Cookies.android.kt'
+          s = open(p, encoding='utf-8').read()
+          old = "                        url?.let {\n                            onPageFinished(it)\n                        }\n"
+          new = "                        url?.let {\n                            if (it.startsWith(\"https://myaccount.google.com\")) {\n                                view?.loadUrl(\"https://music.youtube.com/\")\n                            }\n                            onPageFinished(it)\n                        }\n"
+          assert s.count(old) == 1, 'login anchor niet gevonden'
+          open(p, 'w', encoding='utf-8').write(s.replace(old, new))
+          PY
+ 
       - name: Generate aboutLibraries.json
         run: ./gradlew exportLibraryDefinitions
  
